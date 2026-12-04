@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <pthread.h>
+#include <string.h>
 
 #include "database.h"
 #include "transfert.h"
@@ -80,6 +82,39 @@ static int traiterClient(int newSocket, const Document *data, int nbFichiers)
     return 0;
 }
 
+typedef struct
+{
+    int socketClient;
+    const Document *data;
+    int nbFichiers;
+} ContexteClient;
+
+static pthread_mutex_t mutexClients = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t clientsTermines = PTHREAD_COND_INITIALIZER;
+static size_t clientsActifs = 0;
+
+static void *executerClient(void *argument)
+{
+    ContexteClient *client = argument;
+
+    if (traiterClient(client->socketClient, client->data,
+                      client->nbFichiers) != 0)
+    {
+        fprintf(stderr, "Le traitement du client a échoué.\n");
+    }
+
+    close(client->socketClient);
+    free(client);
+
+    /* Signaler la fin du traitement au thread principal. */
+    pthread_mutex_lock(&mutexClients);
+    clientsActifs--;
+    pthread_cond_signal(&clientsTermines);
+    pthread_mutex_unlock(&mutexClients);
+
+    return NULL;
+}
+
 int main(void)
 {
     /*---- Charger les documents de la base ----*/
@@ -111,8 +146,7 @@ int main(void)
     serverAddr.sin_port = htons(7891);
     serverAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    if (bind(welcomeSocket, (struct sockaddr *)&serverAddr,
-             sizeof(serverAddr)) == -1)
+    if (bind(welcomeSocket, (struct sockaddr *)&serverAddr, sizeof(serverAddr)) == -1)
     {
         perror("bind");
         goto nettoyage;
@@ -143,18 +177,52 @@ int main(void)
             break; /* Sortir de la boucle et passer au nettoyage. */
         }
 
-        /* Traiter ce client avant d'accepter le suivant. */
-        if (traiterClient(newSocket, data, nbFichiers) != 0)
+        /* Allouer un contexte distinct pour chaque client. */
+        ContexteClient *client = malloc(sizeof *client);
+        if (client == NULL)
         {
-            fprintf(stderr, "Le traitement du client a échoué.\n");
+            perror("malloc");
+            close(newSocket);
+            continue;
         }
 
-        /* Fermer uniquement la connexion de ce client. */
-        close(newSocket);
+        client->socketClient = newSocket;
+        client->data = data;
+        client->nbFichiers = nbFichiers;
+
+        /* Compter le client avant de lancer le thread, qui peut finir très vite. */
+        pthread_mutex_lock(&mutexClients);
+        clientsActifs++;
+        pthread_mutex_unlock(&mutexClients);
+
+        pthread_t threadClient;
+        int erreur = pthread_create(&threadClient, NULL, executerClient, client);
+
+        if (erreur != 0)
+        {
+            fprintf(stderr, "pthread_create : %s\n", strerror(erreur));
+
+            pthread_mutex_lock(&mutexClients);
+            clientsActifs--;
+            pthread_mutex_unlock(&mutexClients);
+
+            close(newSocket);
+            free(client);
+            continue;
+        }
+
+        /* Les ressources du thread seront récupérées à sa fin. */
+        pthread_detach(threadClient);
     }
 
 nettoyage:
     close(welcomeSocket);
+    pthread_mutex_lock(&mutexClients);
+    while (clientsActifs > 0)
+    {
+        pthread_cond_wait(&clientsTermines, &mutexClients);
+    }
+    pthread_mutex_unlock(&mutexClients);
     libererDocuments(data, nbFichiers);
     return resultat;
 }
