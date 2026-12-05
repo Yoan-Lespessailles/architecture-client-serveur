@@ -71,9 +71,14 @@ int main()
     envoyerTout(clientSocket, contenu, taille) == -1)
     {
         fprintf(stderr, "Impossible d'envoyer le document complet.\n");
-    }
-    else if (recevoirTout(clientSocket, reponse, sizeof(reponse)) == -1 || memcmp(reponse, "OK", sizeof(reponse)) != 0)
-    {
+    } 
+    else if (recevoirTout(clientSocket, reponse, sizeof(reponse)) == -1) {
+    fprintf(stderr, "Impossible de recevoir les 2 octets de confirmation.\n");
+    } 
+    else if (memcmp(reponse, "OK", sizeof(reponse)) != 0) {
+    fprintf(stderr, "Confirmation inattendue : %02X %02X\n",
+            (unsigned int)(unsigned char)reponse[0],
+            (unsigned int)(unsigned char)reponse[1]);
         fprintf(stderr, "Le serveur n'a pas confirmé la réception.\n");
     }
     else

@@ -1,6 +1,6 @@
 #include <errno.h>
 #include <sys/socket.h>
-
+#include <stdio.h>
 #include "transfert.h"
 
 int envoyerTout(int socket, const void *donnees, size_t taille)
@@ -35,7 +35,16 @@ int recevoirTout(int socket, void *donnees, size_t taille)
         if (recus < 0 && errno == EINTR) {
             continue;
         }
-        if (recus <= 0) {
+
+        if (recus < 0) {
+            perror("recv");
+            return -1;
+        }
+
+        if (recus == 0) {
+            fprintf(stderr,
+                "Connexion fermée après %zu octets reçus sur %zu attendus.\n",
+                total, taille);
             return -1;
         }
 

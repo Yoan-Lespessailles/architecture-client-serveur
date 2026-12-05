@@ -118,7 +118,7 @@ int main(void)
         goto nettoyage;
     }
 
-    if (listen(welcomeSocket, 5) == -1)
+    if (listen(welcomeSocket, 64) == -1)
     {
         perror("listen");
         goto nettoyage;
