@@ -16,3 +16,5 @@ __pycache__/
 
 /V2_Python/client/identicon_reference.png
 /V2_Python/client/identicon_simulation.png
+
+/V2_Python/secrets/

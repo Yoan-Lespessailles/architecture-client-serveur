@@ -1,6 +1,10 @@
 import socket
 import threading
 
+from V2_Python.commun.authentification import (
+    charger_jeton,
+    verifier_acces,
+)
 from V2_Python.commun.tls import creer_contexte_serveur
 from V2_Python.serveur.database import charger_documents
 from V2_Python.serveur.traitement_client import traiter_client
@@ -9,14 +13,14 @@ ADRESSE = "127.0.0.1"
 PORT = 7891
 
 
-def accueillir_client(connexion, adresse_client, documents, contexte):
-    """Établir TLS, puis lancer le traitement du document."""
+def accueillir_client(
+    connexion, adresse_client, documents, contexte, jeton_attendu
+):
+    """Établir TLS, vérifier l’accès, puis traiter le document."""
     with connexion:
         try:
-            # Limiter l’attente pendant la négociation TLS.
             connexion.settimeout(10)
 
-            # Cette négociation s’effectue dans le thread du client.
             with contexte.wrap_socket(
                 connexion, server_side=True
             ) as connexion_tls:
@@ -25,14 +29,23 @@ def accueillir_client(connexion, adresse_client, documents, contexte):
                     f"connexion {connexion_tls.version()}"
                 )
 
-                # Le traitement existant utilise désormais la socket TLS.
+                # Aucun document n’est traité sans autorisation.
+                if not verifier_acces(connexion_tls, jeton_attendu):
+                    print(f"Client {adresse_client} : accès refusé.")
+                    return
+
+                print(f"Client {adresse_client} : accès autorisé.")
+
                 traiter_client(connexion_tls, adresse_client, documents)
 
-        except OSError as erreur:
-            print(f"Erreur de connexion avec {adresse_client} : {erreur}")
+        except (OSError, ValueError) as erreur:
+            print(f"Erreur avec {adresse_client} : {erreur}")
 
 
 def main():
+    # Charger le jeton avant de démarrer l’écoute.
+    # S’il manque ou est vide, le serveur ne démarre pas.
+    jeton_attendu = charger_jeton()
     documents = charger_documents()
     contexte = creer_contexte_serveur()
 
@@ -56,6 +69,7 @@ def main():
                         adresse_client,
                         documents,
                         contexte,
+                        jeton_attendu,
                     ),
                 )
 

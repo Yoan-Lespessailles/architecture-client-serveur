@@ -7,6 +7,10 @@ from pathlib import Path
 from V2_Python.commun.tls import creer_contexte_client
 from V2_Python.commun.transfert import recevoir_exactement
 from V2_Python.client.identicon import enregistrer_identicon
+from V2_Python.commun.authentification import (
+    charger_jeton,
+    demander_acces,
+)
 
 ADRESSE = "127.0.0.1"
 PORT = 7891
@@ -28,6 +32,8 @@ try:
 
     print(f"Taille du document : {len(contenu)} octets")
 
+    jeton = charger_jeton()
+
     with socket.create_connection(
         (ADRESSE, PORT), timeout=30
     ) as connexion:
@@ -47,15 +53,22 @@ try:
             print(f"Empreinte SHA-256 : {empreinte}")
             print(f"Identicon enregistré : {chemin_identicon}")
 
+            # 1. Présenter le jeton et attendre l’autorisation.
+            demander_acces(client, jeton)
+            print("Accès autorisé par le serveur.")
+
+            # 2. Envoyer le document une seule fois.
             client.sendall(struct.pack("!I", len(contenu)))
             client.sendall(contenu)
 
+            # 3. Recevoir la taille du rapport.
             entete = recevoir_exactement(client, 4)
             taille = struct.unpack("!I", entete)[0]
 
             if taille > TAILLE_MAX_RAPPORT:
                 raise ValueError("Le rapport dépasse la limite de 4 Mio.")
 
+            # 4. Recevoir le rapport complet.
             reponse = recevoir_exactement(client, taille)
             rapport = json.loads(reponse.decode("utf-8"))
 
