@@ -1,4 +1,12 @@
 __pycache__/
 *.pyc
+*.o
+
+/V1_C/client/client
+/V1_C/serveur/serveur
+
 /V2_Python/resultats/
 /V2_Python/dernier_rapport.json
+/V2_Python/client/dernier_rapport.json
+
+/V2_Python/certificats/*.key

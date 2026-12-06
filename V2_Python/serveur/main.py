@@ -1,8 +1,8 @@
 import socket
 import threading
 
-from database import charger_documents
-from traitement_client import traiter_client
+from V2_Python.serveur.database import charger_documents
+from V2_Python.serveur.traitement_client import traiter_client
 
 ADRESSE = "127.0.0.1"
 PORT = 7891

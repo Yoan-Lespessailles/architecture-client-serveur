@@ -1,10 +1,10 @@
 import json
 import struct
 
-from correspondances import chercher_correspondances
-from levenshtein import comparer_textes
-from rapport import enregistrer_rapport
-from transfert import recevoir_exactement
+from V2_Python.serveur.correspondances import chercher_correspondances
+from V2_Python.serveur.levenshtein import comparer_textes
+from V2_Python.serveur.rapport import enregistrer_rapport
+from V2_Python.commun.transfert import recevoir_exactement
 
 TAILLE_MAX_DOCUMENT = 64 * 1024
 

@@ -3,13 +3,15 @@ import socket
 import struct
 from pathlib import Path
 
-from transfert import recevoir_exactement
+from V2_Python.commun.transfert import recevoir_exactement
 
 ADRESSE = "127.0.0.1"
 PORT = 7891
 
 DOSSIER = Path(__file__).resolve().parent
-FICHIER = DOSSIER / "document_test.txt"
+DOSSIER_PROJET = DOSSIER.parent
+
+FICHIER = DOSSIER_PROJET / "document_test.txt"
 
 TAILLE_MAX_DOCUMENT = 64 * 1024
 TAILLE_MAX_RAPPORT = 4 * 1024 * 1024

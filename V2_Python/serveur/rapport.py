@@ -6,7 +6,7 @@ from uuid import uuid4
 
 def enregistrer_rapport(resultat, comparaisons):
     """Enregistrer les résultats d’une analyse dans un fichier JSON."""
-    dossier = Path(__file__).resolve().parent / "resultats"
+    dossier = Path(__file__).resolve().parents[1] / "resultats"
     dossier.mkdir(exist_ok=True)
 
     date = datetime.now().astimezone()

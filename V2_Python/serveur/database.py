@@ -3,7 +3,7 @@ from pathlib import Path
 
 def charger_documents():
     """Lire les fichiers .txt de la base documentaire."""
-    dossier = Path(__file__).resolve().parent / "database"
+    dossier = Path(__file__).resolve().parents[1] / "database"
 
     # Signaler un dossier absent plutôt que charger une base vide.
     if not dossier.is_dir():
