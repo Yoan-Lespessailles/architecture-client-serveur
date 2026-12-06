@@ -1,2 +1,4 @@
 /tests
 *.o
+/serveur/serveur
+/client/client

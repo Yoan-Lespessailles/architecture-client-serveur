@@ -1,23 +1,27 @@
+import argparse
 import csv
 import subprocess
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from threading import Barrier
 
-# Indiquer la version du serveur en argument du script.
-if len(sys.argv) != 2 or sys.argv[1] not in ("sequentiel", "multithread"):
-    sys.exit("Utilisation : python3 test_performances.py multithread")
 
-architecture = sys.argv[1]
-racine = Path(__file__).resolve().parent
-dossier_client = racine / "client"
-fichier_resultats = racine / "resultats_performances.csv"
+def entier_positif(valeur):
+    """Vérifier que l'argument est un entier strictement positif."""
+    nombre = int(valeur)
+
+    if nombre <= 0:
+        raise argparse.ArgumentTypeError("La valeur doit être supérieure à 0.")
+
+    return nombre
 
 
-def lancer_client(barriere):
-    # Attendre que tous les clients soient prêts avant de les lancer.
+def lancer_client(dossier_client, barriere):
+    """Lancer un client et mesurer son temps de réponse."""
+
+    # Tous les travailleurs attendent ici avant de lancer les clients.
     barriere.wait()
     debut = time.perf_counter()
 
@@ -27,75 +31,207 @@ def lancer_client(barriere):
             cwd=dossier_client,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
 
+        # Le client doit finir normalement et afficher la confirmation.
         succes = (
             execution.returncode == 0
             and "Le serveur a reçu le document" in execution.stdout
         )
 
-        if not succes:
-            print("Échec client :", execution.stderr or execution.stdout)
+        if succes:
+            erreur = ""
+        else:
+            erreur = (
+                f"Code de sortie {execution.returncode}\n"
+                f"{execution.stderr}\n{execution.stdout}"
+            ).strip()
 
-    except (subprocess.TimeoutExpired, OSError) as erreur:
-        print("Échec client :", erreur)
+    except subprocess.TimeoutExpired:
         succes = False
+        erreur = "Délai maximal de 120 secondes dépassé."
+
+    except OSError as exception:
+        succes = False
+        erreur = str(exception)
 
     duree = time.perf_counter() - debut
-    return succes, duree
+    return succes, duree, erreur
 
 
-# Écrire l'en-tête uniquement si le fichier est nouveau ou vide.
-ecrire_entete = (
-    not fichier_resultats.exists() or fichier_resultats.stat().st_size == 0
-)
+def main():
+    # Lire les paramètres donnés dans la commande.
+    arguments = argparse.ArgumentParser(
+        description="Mesurer les performances du serveur TCP."
+    )
 
-with fichier_resultats.open("a", newline="", encoding="utf-8") as fichier:
-    tableau = csv.writer(fichier)
+    arguments.add_argument(
+        "architecture",
+        choices=("sequentiel", "multithread"),
+        help="Version du serveur actuellement lancée.",
+    )
 
-    if ecrire_entete:
+    arguments.add_argument(
+        "backlog",
+        type=entier_positif,
+        help="Valeur de listen() utilisée dans le serveur.",
+    )
+
+    arguments.add_argument(
+        "--clients",
+        type=entier_positif,
+        nargs="+",
+        default=[1, 2, 5, 10, 20],
+        help="Nombres de clients à tester. Par défaut : 1 2 5 10 20.",
+    )
+
+    arguments.add_argument(
+        "--repetitions",
+        type=entier_positif,
+        default=3,
+        help="Nombre de répétitions par charge. Par défaut : 3.",
+    )
+
+    parametres = arguments.parse_args()
+
+    racine = Path(__file__).resolve().parent
+    dossier_client = racine / "client"
+
+    if not (dossier_client / "client").is_file():
+        arguments.error(
+            f"Exécutable introuvable : {dossier_client / 'client'}. "
+            "Compile d'abord le client."
+        )
+
+    # Préparer un dossier commun aux différentes campagnes.
+    dossier_resultats = racine / "resultats"
+    dossier_resultats.mkdir(exist_ok=True)
+
+    # Chaque campagne possède un identifiant unique basé sur la date.
+    campagne = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f%z")
+    nom_campagne = (
+        f"{campagne}_{parametres.architecture}"
+        f"_backlog-{parametres.backlog}"
+    )
+
+    fichier_resultats = dossier_resultats / f"{nom_campagne}.csv"
+    fichier_erreurs = dossier_resultats / f"{nom_campagne}_erreurs.log"
+
+    print(f"Résultats : {fichier_resultats}")
+    print(f"Journal des erreurs : {fichier_erreurs}")
+    print(
+        "Vérifie que le serveur lancé correspond à l'architecture "
+        "et au backlog indiqués."
+    )
+
+    # "x" crée des fichiers neufs et empêche un écrasement accidentel.
+    with (
+        fichier_resultats.open("x", newline="", encoding="utf-8") as fichier,
+        fichier_erreurs.open("x", encoding="utf-8") as journal,
+    ):
+        tableau = csv.writer(fichier)
+
         tableau.writerow([
-            "architecture", "clients", "repetition", "succes",
-            "temps_total_s", "temps_moyen_reponse_s", "debit_req_s"
+            "campagne",
+            "architecture",
+            "backlog",
+            "clients",
+            "repetition",
+            "succes",
+            "echecs",
+            "temps_total_s",
+            "temps_moyen_reponse_s",
+            "debit_req_s",
         ])
 
-    for nombre_clients in (20,):
-        for repetition in range(1, 4):
-            # Un participant par client, plus le script principal.
-            barriere = Barrier(nombre_clients + 1)
+        for nombre_clients in parametres.clients:
+            for repetition in range(1, parametres.repetitions + 1):
+                # Un participant par client, plus le programme principal.
+                barriere = Barrier(nombre_clients + 1)
 
-            with ThreadPoolExecutor(max_workers=nombre_clients) as executant:
-                taches = [
-                    executant.submit(lancer_client, barriere)
-                    for _ in range(nombre_clients)
+                with ThreadPoolExecutor(
+                    max_workers=nombre_clients
+                ) as executant:
+                    taches = [
+                        executant.submit(
+                            lancer_client,
+                            dossier_client,
+                            barriere,
+                        )
+                        for _ in range(nombre_clients)
+                    ]
+
+                    # Déclencher le chronomètre avant de libérer les clients.
+                    debut_lot = time.perf_counter()
+                    barriere.wait()
+
+                    # Attendre la fin de tous les clients.
+                    resultats = [tache.result() for tache in taches]
+                    temps_total = time.perf_counter() - debut_lot
+
+                # Calculer la moyenne sur les clients ayant réussi.
+                durees_reussies = [
+                    duree
+                    for succes, duree, erreur in resultats
+                    if succes
                 ]
 
-                debut = time.perf_counter()
-                barriere.wait()  # Libérer les clients ensemble.
-                resultats = [tache.result() for tache in taches]
-                temps_total = time.perf_counter() - debut
+                nombre_succes = len(durees_reussies)
+                nombre_echecs = nombre_clients - nombre_succes
 
-            durees_reussies = [
-                duree for succes, duree in resultats if succes
-            ]
-            nombre_succes = len(durees_reussies)
+                if nombre_succes > 0:
+                    temps_moyen = sum(durees_reussies) / nombre_succes
+                    moyenne_affichee = f"{temps_moyen:.4f} s"
+                else:
+                    # Une case vide indique qu'aucune réponse n'a réussi.
+                    temps_moyen = ""
+                    moyenne_affichee = "indisponible"
 
-            # Moyenne calculée uniquement sur les réponses réussies.
-            temps_moyen = (
-                sum(durees_reussies) / nombre_succes
-                if nombre_succes else ""
-            )
-            debit = nombre_succes / temps_total
+                debit = nombre_succes / temps_total
 
-            tableau.writerow([
-                architecture, nombre_clients, repetition, nombre_succes,
-                temps_total, temps_moyen, debit
-            ])
-            fichier.flush()
+                tableau.writerow([
+                    campagne,
+                    parametres.architecture,
+                    parametres.backlog,
+                    nombre_clients,
+                    repetition,
+                    nombre_succes,
+                    nombre_echecs,
+                    temps_total,
+                    temps_moyen,
+                    debit,
+                ])
+                fichier.flush()
 
-            print(
-                f"{architecture} | {nombre_clients} clients | "
-                f"essai {repetition} | {nombre_succes} réussites | "
-                f"{temps_total:.4f} s | {debit:.2f} requêtes/s"
-            )
+                # Afficher les erreurs après le chronométrage.
+                # Leur affichage ne ralentit donc pas le lot mesuré.
+                for numero_client, resultat in enumerate(resultats, start=1):
+                    succes, duree, erreur = resultat
+
+                    if not succes:
+                        message = (
+                            f"{nombre_clients} clients | "
+                            f"essai {repetition} | "
+                            f"client {numero_client}\n{erreur}\n"
+                        )
+                        print(f"Échec client : {message}")
+                        journal.write(message + "\n")
+
+                journal.flush()
+
+                print(
+                    f"{parametres.architecture} | "
+                    f"{nombre_clients} clients | "
+                    f"essai {repetition} | "
+                    f"{nombre_succes}/{nombre_clients} réussites | "
+                    f"total {temps_total:.4f} s | "
+                    f"réponse moyenne {moyenne_affichee} | "
+                    f"{debit:.2f} requêtes/s"
+                )
+
+
+if __name__ == "__main__":
+    main()
