@@ -10,3 +10,6 @@ __pycache__/
 /V2_Python/client/dernier_rapport.json
 
 /V2_Python/certificats/*.key
+
+/V2_Python/.venv/
+/V2_Python/client/identicon_serveur.png
