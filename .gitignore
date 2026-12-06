@@ -1,2 +1,3 @@
-/tests
+/V1_C/client/client
+/V1_C/serveur/serveur
 *.o
