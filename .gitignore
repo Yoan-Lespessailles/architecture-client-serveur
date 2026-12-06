@@ -1,3 +1,4 @@
-/V1_C/client/client
-/V1_C/serveur/serveur
-*.o
+__pycache__/
+*.pyc
+/V2_Python/resultats/
+/V2_Python/dernier_rapport.json
