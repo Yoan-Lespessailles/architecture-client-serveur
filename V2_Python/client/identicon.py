@@ -4,7 +4,7 @@ from pathlib import Path
 import pydenticon
 
 
-def enregistrer_identicon(certificat):
+def enregistrer_identicon(certificat, nom_fichier="identicon_serveur.png"):
     """Générer une image à partir du certificat reçu par TLS."""
     # Calculer l’empreinte SHA-256 du certificat.
     empreinte = hashlib.sha256(certificat).hexdigest()
@@ -30,7 +30,7 @@ def enregistrer_identicon(certificat):
         output_format="png",
     )
 
-    chemin = Path(__file__).resolve().parent / "identicon_serveur.png"
+    chemin = Path(__file__).resolve().parent / nom_fichier
     chemin.write_bytes(image)
 
     return chemin, empreinte
